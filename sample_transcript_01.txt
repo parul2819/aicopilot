@@ -1,0 +1,27 @@
+Meeting: Sprint Planning - Checkout Module
+Date: 2026-07-10
+Attendees: Aditi (Tech Lead), Rahul (Backend Engineer), Priya (Frontend Engineer), Karan (QA), Meera (Product Manager)
+
+Aditi: Alright team, let's go through the checkout module blockers before we close the sprint. Rahul, where are we on the payment gateway integration?
+
+Rahul: I've completed the Razorpay integration on staging, but there's a bug with refunds failing silently. I'll dig into it and push a fix by Thursday.
+
+Aditi: Okay, make that a high priority since it's blocking QA sign-off. Karan, can you re-test the refund flow once Rahul pushes the fix?
+
+Karan: Sure, I'll pick it up as soon as it's deployed to staging. I'll aim to finish testing by Friday.
+
+Meera: Also, I noticed the order summary page is missing the GST breakdown. Priya, can you add that to the UI? It's needed before we can demo this to the client next week.
+
+Priya: Yes, I can take that up. I'll have the GST breakdown added by Wednesday, it's a small change.
+
+Aditi: Great. One more thing - we still haven't documented the API contract for the checkout service. Rahul, once you're done with the refund bug, please write up the API docs in Confluence.
+
+Rahul: Noted, I'll do that after the refund fix, probably early next week.
+
+Meera: Last item - can someone double check if the discount coupon logic works correctly for expired coupons? A customer reported an issue in the beta.
+
+Aditi: Karan, can you investigate that as a bug ticket? Treat it as medium priority since it's affecting real users but there's a workaround for now.
+
+Karan: Got it, I'll log it and start investigating tomorrow.
+
+Aditi: Perfect, that covers everything. Let's sync again on Friday to check status.
