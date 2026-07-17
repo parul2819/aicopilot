@@ -11,6 +11,7 @@ class DocumentChunk(BaseModel):
         Shared data structure passed between preprocessing, retrieval,
         and extraction stages of the pipeline.
     """
+
     transcript_id: str
     chunk_number: int
     text: str
@@ -25,4 +26,5 @@ class ExtractedItem:
         Shared data structure passed between the extraction, validation,
         and integration stages of the pipeline.
     """
+
     pass

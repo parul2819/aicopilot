@@ -22,10 +22,17 @@ dependencies = [
     "fastapi (>=0.139.0,<0.140.0)",
     "uvicorn (>=0.51.0,<0.52.0)",
     "azure-storage-blob (>=12.30.0,<13.0.0)",
-    "langchain-text-splitters (>=1.1.2,<2.0.0)"
+    "langchain-text-splitters (>=1.1.2,<2.0.0)",
+    "azure-data-tables (>=12.7.0,<13.0.0)"
 ]
 
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]
 build-backend = "poetry.core.masonry.api"
+
+[dependency-groups]
+dev = [
+    "black (>=26.5.1,<27.0.0)",
+    "ruff (>=0.15.22,<0.16.0)"
+]
