@@ -17,6 +17,24 @@ class DocumentChunk(BaseModel):
     text: str
 
 
+class ActionItem(BaseModel):
+    """
+    Represents a single task, commitment, deadline, or assignment
+    extracted from a meeting transcript.
+
+    Purpose:
+        Output contract of the extraction agent (src/extraction/agent.py) —
+        every field must be grounded in `source_snippet`, the actual
+        transcript text the item was extracted from.
+    """
+
+    task: str
+    owner: str | None
+    priority: str
+    type: str
+    source_snippet: str
+
+
 class ExtractedItem:
     """
     Represents a single structured item extracted from source content
