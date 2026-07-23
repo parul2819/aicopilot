@@ -24,7 +24,9 @@ dependencies = [
     "azure-storage-blob (>=12.30.0,<13.0.0)",
     "langchain-text-splitters (>=1.1.2,<2.0.0)",
     "azure-data-tables (>=12.7.0,<13.0.0)",
-    "tiktoken (>=0.13.0,<0.14.0)"
+    "tiktoken (>=0.13.0,<0.14.0)",
+    "sentence-transformers (>=5.6.0,<6.0.0)",
+    "torch (>=2.13.0,<3.0.0)"
 ]
 
 
