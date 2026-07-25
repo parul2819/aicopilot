@@ -35,6 +35,24 @@ class ActionItem(BaseModel):
     source_snippet: str
 
 
+class ValidatedItem(BaseModel):
+    """
+    Wraps a single ActionItem with the Validation Agent's soft-validation
+    results.
+
+    Purpose:
+        Output contract of the validation layer (src/validation/validator.py)
+        — never rejects or modifies `item`, only attaches flags/confidence
+        so HITL review can prioritize which items need a closer look.
+        See specs/agent2-validation.md.
+    """
+
+    item: ActionItem
+    flags: list[str]
+    confidence: str
+    needs_review: bool
+
+
 class ExtractedItem:
     """
     Represents a single structured item extracted from source content
