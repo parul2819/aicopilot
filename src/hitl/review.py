@@ -6,48 +6,48 @@ an explicit human decision. Every approve/reject decision here is made by a
 person, not the LLM. `push_to_boards` must never be called anywhere except
 inside `_confirm_and_push` below. See specs/hitl1-review.md for the full
 design.
+
+Review decisions are persisted to Azure Table Storage (table `HitlReview`
+in the same storage account as `EmbeddingStatus`, see
+src/embeddings/status_tracker.py) rather than local SQLite, so review state
+survives deployment and is visible to every teammate.
 """
 
 import json
-import sqlite3
+import os
+import uuid
 from datetime import datetime, timezone
-from pathlib import Path
+
+from azure.core.credentials import AzureNamedKeyCredential
+from azure.core.exceptions import ResourceExistsError
+from azure.data.tables import TableServiceClient, UpdateMode
+from dotenv import load_dotenv
 
 from src.integration.azure_boards.agent import push_to_boards
 from src.models.schemas import ActionItem, ValidatedItem
 
-DB_PATH = Path("data/hitl_review.db")
+load_dotenv()
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS hitl_items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    transcript_id TEXT,
-    task TEXT,
-    owner TEXT,
-    priority TEXT,
-    type TEXT,
-    source_snippet TEXT,
-    flags TEXT,
-    confidence TEXT,
-    status TEXT,
-    decided_by TEXT,
-    decided_at TEXT,
-    review_stage TEXT,
-    boards_result TEXT
-)
-"""
+HITL_TABLE_NAME = "HitlReview"
 
 
-def _get_connection() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute(_SCHEMA)
-    return conn
+def _get_table_client():
+    credential = AzureNamedKeyCredential(
+        os.environ["AZURE_STORAGE_ACCOUNT_NAME"],
+        os.environ["AZURE_STORAGE_ACCOUNT_KEY"],
+    )
+    service_client = TableServiceClient(
+        endpoint=f"https://{os.environ['AZURE_STORAGE_ACCOUNT_NAME']}.table.core.windows.net",
+        credential=credential,
+    )
+    try:
+        return service_client.create_table(HITL_TABLE_NAME)
+    except ResourceExistsError:
+        return service_client.get_table_client(HITL_TABLE_NAME)
 
 
-def _insert_row(
-    conn: sqlite3.Connection,
+def _insert_entity(
+    table_client,
     transcript_id: str,
     item: ValidatedItem,
     status: str,
@@ -56,45 +56,37 @@ def _insert_row(
     review_stage: str,
     boards_result: dict | None,
 ) -> None:
-    conn.execute(
-        """
-        INSERT INTO hitl_items (
-            transcript_id, task, owner, priority, type, source_snippet,
-            flags, confidence, status, decided_by, decided_at,
-            review_stage, boards_result
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            transcript_id,
-            item.item.task,
-            item.item.owner,
-            item.item.priority,
-            item.item.type,
-            item.item.source_snippet,
-            json.dumps(item.flags),
-            item.confidence,
-            status,
-            decided_by,
-            decided_at,
-            review_stage,
-            json.dumps(boards_result) if boards_result is not None else None,
-        ),
-    )
-    conn.commit()
+    entity = {
+        "PartitionKey": transcript_id,
+        "RowKey": str(uuid.uuid4()),
+        "task": item.item.task,
+        "owner": item.item.owner or "",
+        "priority": item.item.priority,
+        "type": item.item.type,
+        "source_snippet": item.item.source_snippet,
+        "flags": json.dumps(item.flags),
+        "confidence": item.confidence,
+        "status": status,
+        "decided_by": decided_by or "",
+        "decided_at": decided_at or "",
+        "review_stage": review_stage,
+        "boards_result": json.dumps(boards_result) if boards_result is not None else "",
+    }
+    table_client.upsert_entity(entity, mode=UpdateMode.REPLACE)
 
 
-def _row_to_validated_item(row: sqlite3.Row) -> ValidatedItem:
-    flags = json.loads(row["flags"])
+def _row_to_validated_item(entity) -> ValidatedItem:
+    flags = json.loads(entity["flags"])
     return ValidatedItem(
         item=ActionItem(
-            task=row["task"],
-            owner=row["owner"],
-            priority=row["priority"],
-            type=row["type"],
-            source_snippet=row["source_snippet"],
+            task=entity["task"],
+            owner=entity["owner"] or None,
+            priority=entity["priority"],
+            type=entity["type"],
+            source_snippet=entity["source_snippet"],
         ),
         flags=flags,
-        confidence=row["confidence"],
+        confidence=entity["confidence"],
         needs_review=len(flags) > 0,
     )
 
@@ -129,9 +121,9 @@ def run_initial_review(items: list[ValidatedItem], transcript_id: str) -> None:
             recorded alongside each row for traceability.
 
     Output:
-        None. Every item is persisted to hitl_items as either "approved"
-        (pushed to Boards) or "pending" (deferred) — nothing is dropped.
-        Neither status is returned; query the DB for a summary.
+        None. Every item is persisted to the HitlReview table as either
+        "approved" (pushed to Boards) or "pending" (deferred) — nothing is
+        dropped. Neither status is returned; query the table for a summary.
 
     Purpose:
         Stage 1 of the mandatory HITL gate: for each item, the reviewer
@@ -144,7 +136,7 @@ def run_initial_review(items: list[ValidatedItem], transcript_id: str) -> None:
         return
 
     reviewer = input("Reviewer name: ").strip()
-    conn = _get_connection()
+    table_client = _get_table_client()
 
     for item in items:
         _display_item(item)
@@ -156,13 +148,20 @@ def run_initial_review(items: list[ValidatedItem], transcript_id: str) -> None:
             except Exception as exc:
                 print(f"Failed to push to Azure Boards: {exc}")
                 print("Item left as pending.")
-                _insert_row(
-                    conn, transcript_id, item, "pending", None, None, "initial", None
+                _insert_entity(
+                    table_client,
+                    transcript_id,
+                    item,
+                    "pending",
+                    reviewer,
+                    datetime.now(timezone.utc).isoformat(),
+                    "initial",
+                    None,
                 )
                 continue
 
-            _insert_row(
-                conn,
+            _insert_entity(
+                table_client,
                 transcript_id,
                 item,
                 "approved",
@@ -172,11 +171,16 @@ def run_initial_review(items: list[ValidatedItem], transcript_id: str) -> None:
                 boards_result,
             )
         else:
-            _insert_row(
-                conn, transcript_id, item, "pending", None, None, "initial", None
+            _insert_entity(
+                table_client,
+                transcript_id,
+                item,
+                "pending",
+                reviewer,
+                datetime.now(timezone.utc).isoformat(),
+                "initial",
+                None,
             )
-
-    conn.close()
 
 
 def run_pending_review() -> None:
@@ -185,30 +189,29 @@ def run_pending_review() -> None:
     process/session that deferred it.
 
     Input:
-        None. Reads pending rows directly from hitl_items.
+        None. Reads pending entities directly from the HitlReview table.
 
     Output:
-        None. Each reviewed row is updated in place to "approved" (pushed to
-        Boards) or "rejected" (permanently discarded, but retained for audit
-        history) — nothing is returned; query the DB for a summary.
+        None. Each reviewed entity is updated in place to "approved" (pushed
+        to Boards) or "rejected" (permanently discarded, but retained for
+        audit history) — nothing is returned; query the table for a summary.
 
     Purpose:
         Stage 2 of the mandatory HITL gate: lets anyone resolve deferred
         items later, e.g. a teammate double-checking items nobody decided on
         in stage 1. See specs/hitl1-review.md.
     """
-    conn = _get_connection()
-    rows = conn.execute("SELECT * FROM hitl_items WHERE status = 'pending'").fetchall()
+    table_client = _get_table_client()
+    entities = list(table_client.query_entities(query_filter="status eq 'pending'"))
 
-    if not rows:
+    if not entities:
         print("No pending items to review.")
-        conn.close()
         return
 
     reviewer = input("Reviewer name: ").strip()
 
-    for row in rows:
-        item = _row_to_validated_item(row)
+    for entity in entities:
+        item = _row_to_validated_item(entity)
         _display_item(item)
         decision = input("Approve or Reject? (a/r): ").strip().lower()
 
@@ -220,38 +223,27 @@ def run_pending_review() -> None:
                 print("Item left as pending.")
                 continue
 
-            conn.execute(
-                """
-                UPDATE hitl_items
-                SET status = ?, decided_by = ?, decided_at = ?,
-                    review_stage = ?, boards_result = ?
-                WHERE id = ?
-                """,
-                (
-                    "approved",
-                    reviewer,
-                    datetime.now(timezone.utc).isoformat(),
-                    "pending_review",
-                    json.dumps(boards_result),
-                    row["id"],
-                ),
+            table_client.update_entity(
+                mode=UpdateMode.MERGE,
+                entity={
+                    "PartitionKey": entity["PartitionKey"],
+                    "RowKey": entity["RowKey"],
+                    "status": "approved",
+                    "decided_by": reviewer,
+                    "decided_at": datetime.now(timezone.utc).isoformat(),
+                    "review_stage": "pending_review",
+                    "boards_result": json.dumps(boards_result),
+                },
             )
-            conn.commit()
         elif decision == "r":
-            conn.execute(
-                """
-                UPDATE hitl_items
-                SET status = ?, decided_by = ?, decided_at = ?, review_stage = ?
-                WHERE id = ?
-                """,
-                (
-                    "rejected",
-                    reviewer,
-                    datetime.now(timezone.utc).isoformat(),
-                    "pending_review",
-                    row["id"],
-                ),
+            table_client.update_entity(
+                mode=UpdateMode.MERGE,
+                entity={
+                    "PartitionKey": entity["PartitionKey"],
+                    "RowKey": entity["RowKey"],
+                    "status": "rejected",
+                    "decided_by": reviewer,
+                    "decided_at": datetime.now(timezone.utc).isoformat(),
+                    "review_stage": "pending_review",
+                },
             )
-            conn.commit()
-
-    conn.close()
