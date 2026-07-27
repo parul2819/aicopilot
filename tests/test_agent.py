@@ -40,7 +40,9 @@ def _make_item(
 
 
 def _tool_message(name: str, payload: dict, tool_call_id: str = "1") -> ToolMessage:
-    return ToolMessage(content=json.dumps(payload), name=name, tool_call_id=tool_call_id)
+    return ToolMessage(
+        content=json.dumps(payload), name=name, tool_call_id=tool_call_id
+    )
 
 
 def _fake_agent(messages: list) -> MagicMock:
@@ -56,34 +58,49 @@ def test_push_to_boards_created_path():
         _tool_message("wit_create_work_item", {"id": 123, "fields": {}}, "2"),
     ]
 
-    with patch.object(agent, "_get_agent", AsyncMock(return_value=_fake_agent(messages))):
+    with patch.object(
+        agent, "_get_agent", AsyncMock(return_value=_fake_agent(messages))
+    ):
         result = agent.push_to_boards([item])
 
     assert result == [{"status": "created", "work_item": {"id": 123, "fields": {}}}]
-    print("PASS: push_to_boards returns created status when wit_create_work_item is called")
+    print(
+        "PASS: push_to_boards returns created status when wit_create_work_item is called"
+    )
 
 
 def test_push_to_boards_duplicate_path():
     item = _make_item()
     messages = [
         _tool_message("wit_query_by_wiql", {"workItems": [{"id": 99}]}, "1"),
-        _tool_message("wit_get_work_item", {"id": 99, "fields": {"System.Title": "x"}}, "2"),
+        _tool_message(
+            "wit_get_work_item", {"id": 99, "fields": {"System.Title": "x"}}, "2"
+        ),
     ]
 
-    with patch.object(agent, "_get_agent", AsyncMock(return_value=_fake_agent(messages))):
+    with patch.object(
+        agent, "_get_agent", AsyncMock(return_value=_fake_agent(messages))
+    ):
         result = agent.push_to_boards([item])
 
     assert result == [
-        {"status": "duplicate", "work_item": {"id": 99, "fields": {"System.Title": "x"}}}
+        {
+            "status": "duplicate",
+            "work_item": {"id": 99, "fields": {"System.Title": "x"}},
+        }
     ]
-    print("PASS: push_to_boards returns duplicate status when a matching work item is found")
+    print(
+        "PASS: push_to_boards returns duplicate status when a matching work item is found"
+    )
 
 
 def test_push_to_boards_no_tool_call_raises_runtime_error():
     item = _make_item()
     messages = [_tool_message("some_other_tool", {"unrelated": True}, "1")]
 
-    with patch.object(agent, "_get_agent", AsyncMock(return_value=_fake_agent(messages))):
+    with patch.object(
+        agent, "_get_agent", AsyncMock(return_value=_fake_agent(messages))
+    ):
         try:
             agent.push_to_boards([item])
             raised = False
@@ -119,7 +136,9 @@ def test_build_fields_priority_mapping():
             f for f in fields if f["name"] == "Microsoft.VSTS.Common.Priority"
         )
         assert priority_field["value"] == "3", f"priority={unrecognized!r}"
-    print("PASS: _build_fields maps priority high/medium/low to 1/2/3, else defaults to 3")
+    print(
+        "PASS: _build_fields maps priority high/medium/low to 1/2/3, else defaults to 3"
+    )
 
 
 def test_build_fields_owner_mapping():
@@ -156,7 +175,9 @@ def test_parse_json_content_plain_json():
 
 def test_parse_json_content_untrusted_wrapper():
     payload = {"workItems": [{"id": 1}]}
-    wrapped = f"<<abc123>> [UNTRUSTED CONTENT] <<abc123>>{json.dumps(payload)}<</abc123>>"
+    wrapped = (
+        f"<<abc123>> [UNTRUSTED CONTENT] <<abc123>>{json.dumps(payload)}<</abc123>>"
+    )
     assert agent._parse_json_content(wrapped) == payload
     print("PASS: _parse_json_content strips the untrusted-content wrapper around JSON")
 
