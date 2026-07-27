@@ -221,6 +221,17 @@ def run_pending_review() -> None:
             except Exception as exc:
                 print(f"Failed to push to Azure Boards: {exc}")
                 print("Item left as pending.")
+                table_client.update_entity(
+                    mode=UpdateMode.MERGE,
+                    entity={
+                        "PartitionKey": entity["PartitionKey"],
+                        "RowKey": entity["RowKey"],
+                        "status": "pending",
+                        "decided_by": reviewer,
+                        "decided_at": datetime.now(timezone.utc).isoformat(),
+                        "review_stage": "pending_review",
+                    },
+                )
                 continue
 
             table_client.update_entity(
