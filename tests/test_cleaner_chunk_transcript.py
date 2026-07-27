@@ -42,7 +42,9 @@ def test_chunk_transcript_short_text_returns_single_chunk_unchanged():
 
 
 def test_chunk_transcript_tags_every_chunk_with_transcript_id():
-    parts = [f"Paragraph {i} has several words for testing purposes here." for i in range(60)]
+    parts = [
+        f"Paragraph {i} has several words for testing purposes here." for i in range(60)
+    ]
     long_text = "\n\n".join(parts)
 
     chunks = chunk_transcript("transcript-xyz", long_text)
@@ -53,7 +55,9 @@ def test_chunk_transcript_tags_every_chunk_with_transcript_id():
 
 
 def test_chunk_transcript_assigns_sequential_zero_based_chunk_numbers():
-    parts = [f"Paragraph {i} has several words for testing purposes here." for i in range(60)]
+    parts = [
+        f"Paragraph {i} has several words for testing purposes here." for i in range(60)
+    ]
     long_text = "\n\n".join(parts)
 
     chunks = chunk_transcript("t1", long_text)
@@ -63,7 +67,9 @@ def test_chunk_transcript_assigns_sequential_zero_based_chunk_numbers():
 
 
 def test_chunk_transcript_respects_chunk_size_upper_bound():
-    parts = [f"Paragraph {i} has several words for testing purposes here." for i in range(60)]
+    parts = [
+        f"Paragraph {i} has several words for testing purposes here." for i in range(60)
+    ]
     long_text = "\n\n".join(parts)
 
     chunks = chunk_transcript("t1", long_text)
@@ -81,7 +87,9 @@ def test_chunk_transcript_different_transcript_ids_are_independent():
     assert chunks_a[0].transcript_id == "a"
     assert chunks_b[0].transcript_id == "b"
     assert chunks_a[0].text == chunks_b[0].text
-    print("PASS: chunking the same text for different transcript_ids tags them independently")
+    print(
+        "PASS: chunking the same text for different transcript_ids tags them independently"
+    )
 
 
 if __name__ == "__main__":

@@ -38,7 +38,9 @@ def test_clean_item_has_no_flags_and_high_confidence():
     assert validated.flags == []
     assert validated.confidence == "high"
     assert validated.needs_review is False
-    print("PASS: item passing all checks has no flags, high confidence, needs_review False")
+    print(
+        "PASS: item passing all checks has no flags, high confidence, needs_review False"
+    )
 
 
 def test_owner_missing_flag():
@@ -63,7 +65,9 @@ def test_type_normalization_case_and_whitespace_does_not_flag():
 
     assert validated.flags == []
     assert validated.confidence == "high"
-    print("PASS: type differing only in case/whitespace from a known value is not flagged")
+    print(
+        "PASS: type differing only in case/whitespace from a known value is not flagged"
+    )
 
 
 def test_source_snippet_missing_flag_empty_string():
@@ -108,7 +112,9 @@ def test_multiple_flags_all_listed_and_low_confidence():
     ]
     assert validated.confidence == "low"
     assert validated.needs_review is True
-    print("PASS: multiple flags are all listed (not just the first) with low confidence")
+    print(
+        "PASS: multiple flags are all listed (not just the first) with low confidence"
+    )
 
 
 def test_owner_missing_alongside_one_other_flag_is_low_confidence():

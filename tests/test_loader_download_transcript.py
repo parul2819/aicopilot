@@ -65,7 +65,9 @@ def test_download_transcript_uses_configured_container_name():
         loader.download_transcript("t1")
 
     fake_service.get_container_client.assert_called_once_with("fake-container")
-    print("PASS: download_transcript reads from the configured AZURE_STORAGE_CONTAINER_NAME")
+    print(
+        "PASS: download_transcript reads from the configured AZURE_STORAGE_CONTAINER_NAME"
+    )
 
 
 def test_download_transcript_builds_account_url_from_env():
@@ -78,7 +80,9 @@ def test_download_transcript_builds_account_url_from_env():
 
     _, kwargs = mock_ctor.call_args
     assert kwargs["account_url"] == "https://fakeaccount.blob.core.windows.net"
-    print("PASS: download_transcript builds the blob account URL from AZURE_STORAGE_ACCOUNT_NAME")
+    print(
+        "PASS: download_transcript builds the blob account URL from AZURE_STORAGE_ACCOUNT_NAME"
+    )
 
 
 def test_download_transcript_propagates_blob_download_error():
@@ -99,7 +103,9 @@ def test_download_transcript_propagates_blob_download_error():
             raised = True
 
     assert raised is True
-    print("PASS: a Blob Storage download failure propagates rather than being swallowed")
+    print(
+        "PASS: a Blob Storage download failure propagates rather than being swallowed"
+    )
 
 
 if __name__ == "__main__":

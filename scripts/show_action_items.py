@@ -18,7 +18,9 @@ def main(transcript_id: str) -> None:
     validated = validate_action_items(items)
 
     print(f"\nAction items for transcript: {transcript_id}\n")
-    print(f"{'#':<3} {'Task':<55} {'Owner':<10} {'Priority':<8} {'Type':<10} {'Review?':<20}")
+    print(
+        f"{'#':<3} {'Task':<55} {'Owner':<10} {'Priority':<8} {'Type':<10} {'Review?':<20}"
+    )
     print("-" * 115)
 
     for i, v in enumerate(validated, start=1):

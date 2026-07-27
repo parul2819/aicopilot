@@ -76,7 +76,9 @@ def test_process_transcript_wires_stages_together_in_order():
         "failed_batches": [],
         "success": True,
     }
-    print("PASS: process_transcript calls download -> chunk -> embed_and_index in order")
+    print(
+        "PASS: process_transcript calls download -> chunk -> embed_and_index in order"
+    )
 
 
 def test_process_transcript_returns_embed_and_index_result_unchanged():
@@ -92,7 +94,9 @@ def test_process_transcript_returns_embed_and_index_result_unchanged():
         result = pipeline.process_transcript("t2")
 
     assert result is sentinel_result
-    print("PASS: process_transcript returns embed_and_index_transcript's result unchanged")
+    print(
+        "PASS: process_transcript returns embed_and_index_transcript's result unchanged"
+    )
 
 
 def test_process_transcript_propagates_download_failure_without_calling_later_stages():
@@ -105,7 +109,9 @@ def test_process_transcript_propagates_download_failure_without_calling_later_st
     with (
         patch.object(pipeline, "download_transcript", failing_download),
         patch.object(
-            pipeline, "chunk_transcript", lambda tid, text: chunk_called.__setitem__("n", chunk_called["n"] + 1)
+            pipeline,
+            "chunk_transcript",
+            lambda tid, text: chunk_called.__setitem__("n", chunk_called["n"] + 1),
         ),
         patch.object(
             pipeline,
@@ -160,11 +166,15 @@ def test_process_transcript_propagates_chunk_transcript_failure():
 def test_process_transcript_propagates_embed_and_index_failure():
     with (
         patch.object(pipeline, "download_transcript", lambda tid: "text"),
-        patch.object(pipeline, "chunk_transcript", lambda tid, text: _fake_chunks(tid, ["a"])),
+        patch.object(
+            pipeline, "chunk_transcript", lambda tid, text: _fake_chunks(tid, ["a"])
+        ),
         patch.object(
             pipeline,
             "embed_and_index_transcript",
-            lambda tid, chunks: (_ for _ in ()).throw(RuntimeError("search index down")),
+            lambda tid, chunks: (_ for _ in ()).throw(
+                RuntimeError("search index down")
+            ),
         ),
     ):
         try:
