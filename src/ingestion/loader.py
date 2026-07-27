@@ -1,37 +1,40 @@
-"""Ingestion module: persists raw meeting transcript text to local storage."""
+"""Ingestion module: persists raw meeting transcript text to Azure Blob Storage."""
 
 import os
 import uuid
-from pathlib import Path
 
 from azure.storage.blob import BlobServiceClient
 from dotenv import load_dotenv
 
 load_dotenv()
 
-RAW_TRANSCRIPTS_DIR = Path("data/raw_transcripts")
 
-
-def _save_to_local_storage(transcript_id: str, text: str) -> Path:
+def _upload_to_blob(transcript_id: str, text: str) -> str:
     """
-    Write transcript text to a local file named after the transcript_id.
+    Upload transcript text to Azure Blob Storage, named after the transcript_id.
 
     Input:
         transcript_id (str): Unique identifier for the transcript.
         text (str): Raw transcript text to persist.
 
     Output:
-        Path: The path of the file that was written.
+        str: The URL of the blob that was written.
 
     Purpose:
-        Isolates the actual storage mechanism from ingest_transcript, so
-        this can be swapped for an Azure Blob upload later without
-        changing the ingestion function's interface.
+        Isolates the actual storage mechanism from ingest_transcript, using
+        the same Blob container that download_transcript reads from, so a
+        transcript can be retrieved immediately after ingestion.
     """
-    RAW_TRANSCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
-    file_path = RAW_TRANSCRIPTS_DIR / f"{transcript_id}.txt"
-    file_path.write_text(text, encoding="utf-8")
-    return file_path
+    blob_service = BlobServiceClient(
+        account_url=f"https://{os.environ['AZURE_STORAGE_ACCOUNT_NAME']}.blob.core.windows.net",
+        credential=os.environ["AZURE_STORAGE_ACCOUNT_KEY"],
+    )
+    container_client = blob_service.get_container_client(
+        os.environ["AZURE_STORAGE_CONTAINER_NAME"]
+    )
+    blob_client = container_client.get_blob_client(f"{transcript_id}.txt")
+    blob_client.upload_blob(text, overwrite=True)
+    return blob_client.url
 
 
 def ingest_transcript(text: str) -> dict:
@@ -45,13 +48,12 @@ def ingest_transcript(text: str) -> dict:
 
     Output:
         dict: {"transcript_id": str, "file_path": str} identifying and
-            locating the saved transcript.
+            locating the saved transcript. file_path is the Blob URL.
 
     Purpose:
         Entry point for bringing a raw transcript into the system before
-        any preprocessing/chunking occurs. Storage is local disk for now;
-        swapping to Azure Blob later only requires changing
-        _save_to_local_storage.
+        any preprocessing/chunking occurs. Persists to the same Azure Blob
+        container that download_transcript reads from.
 
     Raises:
         ValueError: If the input text is empty or blank.
@@ -60,9 +62,9 @@ def ingest_transcript(text: str) -> dict:
         raise ValueError("Transcript text must not be empty.")
 
     transcript_id = str(uuid.uuid4())
-    file_path = _save_to_local_storage(transcript_id, text)
+    file_path = _upload_to_blob(transcript_id, text)
 
-    return {"transcript_id": transcript_id, "file_path": str(file_path)}
+    return {"transcript_id": transcript_id, "file_path": file_path}
 
 
 def download_transcript(transcript_id: str) -> str:
