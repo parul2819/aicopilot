@@ -55,7 +55,7 @@ def _insert_entity(
     decided_at: str | None,
     review_stage: str,
     boards_result: dict | None,
-) -> None:
+) -> dict:
     entity = {
         "PartitionKey": transcript_id,
         "RowKey": str(uuid.uuid4()),
@@ -73,6 +73,7 @@ def _insert_entity(
         "boards_result": json.dumps(boards_result) if boards_result is not None else "",
     }
     table_client.upsert_entity(entity, mode=UpdateMode.REPLACE)
+    return entity
 
 
 def _row_to_validated_item(entity) -> ValidatedItem:
@@ -107,6 +108,121 @@ def _confirm_and_push(item: ValidatedItem) -> dict:
     """The single code path that invokes push_to_boards. Both review stages
     call this and only this — never push_to_boards directly."""
     return push_to_boards([item])[0]
+
+
+def insert_items_for_review(items: list[ValidatedItem], transcript_id: str) -> list[dict]:
+    """
+    Insert each item into the HitlReview table as a fresh pending entity,
+    without prompting for a decision.
+
+    Input:
+        items (list[ValidatedItem]): Items to insert, e.g. the
+            "validated_items" output of run_end_to_end/orchestrate_transcript.
+            Empty list is valid (nothing inserted).
+        transcript_id (str): The transcript these items were extracted
+            from; used as the PartitionKey.
+
+    Output:
+        list[dict]: One entry per input item, same order, each
+            {"partition_key": str, "row_key": str, "task": str}, so the
+            caller (e.g. the API layer) can reference each item for a
+            later approve/reject decision via decide_item.
+
+    Purpose:
+        Non-interactive counterpart to run_initial_review: lets a caller
+        other than a terminal reviewer (e.g. an HTTP request handler)
+        queue items for review. No decision has been made yet, so
+        decided_by/decided_at are left empty here.
+    """
+    if not items:
+        return []
+
+    table_client = _get_table_client()
+    inserted = []
+    for item in items:
+        entity = _insert_entity(
+            table_client, transcript_id, item, "pending", None, None, "initial", None
+        )
+        inserted.append(
+            {
+                "partition_key": entity["PartitionKey"],
+                "row_key": entity["RowKey"],
+                "task": entity["task"],
+            }
+        )
+    return inserted
+
+
+def decide_item(partition_key: str, row_key: str, decision: str, reviewer: str) -> dict:
+    """
+    Approve or reject a single pending item by its table keys, independent
+    of any terminal session.
+
+    Input:
+        partition_key (str): The entity's PartitionKey (transcript_id).
+        row_key (str): The entity's RowKey.
+        decision (str): "approve" or "reject".
+        reviewer (str): Name/identifier of whoever made the decision.
+
+    Output:
+        dict: The full updated entity (original fields merged with the
+            new status/decided_by/decided_at/review_stage/boards_result).
+
+    Purpose:
+        Non-interactive counterpart to run_pending_review's per-item
+        approve/reject step, reusable from the API layer. Approval goes
+        through _confirm_and_push, the single entry point to
+        push_to_boards, same as every other review path.
+
+    Raises:
+        ValueError: If decision is neither "approve" nor "reject".
+    """
+    if decision not in ("approve", "reject"):
+        raise ValueError(f"Invalid decision: {decision!r}")
+
+    table_client = _get_table_client()
+    entity = table_client.get_entity(partition_key=partition_key, row_key=row_key)
+    item = _row_to_validated_item(entity)
+    decided_at = datetime.now(timezone.utc).isoformat()
+
+    if decision == "approve":
+        try:
+            boards_result = _confirm_and_push(item)
+        except Exception as exc:
+            print(f"Failed to push to Azure Boards: {exc}")
+            update = {
+                "PartitionKey": partition_key,
+                "RowKey": row_key,
+                "status": "pending",
+                "decided_by": reviewer,
+                "decided_at": decided_at,
+                "review_stage": "api_review",
+            }
+        else:
+            update = {
+                "PartitionKey": partition_key,
+                "RowKey": row_key,
+                "status": "approved",
+                "decided_by": reviewer,
+                "decided_at": decided_at,
+                "review_stage": "api_review",
+                "boards_result": json.dumps(boards_result),
+            }
+    else:
+        update = {
+            "PartitionKey": partition_key,
+            "RowKey": row_key,
+            "status": "rejected",
+            "decided_by": reviewer,
+            "decided_at": decided_at,
+            "review_stage": "api_review",
+        }
+
+    table_client.update_entity(mode=UpdateMode.MERGE, entity=update)
+
+    updated_entity = dict(entity)
+    updated_entity.update(update)
+    return updated_entity
 
 
 def run_initial_review(items: list[ValidatedItem], transcript_id: str) -> None:
