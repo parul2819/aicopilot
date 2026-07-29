@@ -142,17 +142,61 @@ def test_build_fields_priority_mapping():
 
 
 def test_build_fields_owner_mapping():
-    item_with_owner = _make_item(owner="Alice").item
-    fields = agent._build_fields(item_with_owner)
-    assigned_to = [f for f in fields if f["name"] == "System.AssignedTo"]
-    assert len(assigned_to) == 1
-    assert assigned_to[0]["value"] == "Alice"
-
     item_without_owner = _make_item(owner=None).item
     fields = agent._build_fields(item_without_owner)
     assigned_to = [f for f in fields if f["name"] == "System.AssignedTo"]
     assert len(assigned_to) == 0
-    print("PASS: _build_fields includes System.AssignedTo only when owner is set")
+    description = next(
+        f for f in fields if f["name"] == "System.Description"
+    )
+    assert description["value"] == item_without_owner.source_snippet
+    print(
+        "PASS: _build_fields omits System.AssignedTo and adds no suggested-owner "
+        "note when owner is None"
+    )
+
+
+def test_build_fields_owner_present_adds_suggested_owner_note():
+    # The Azure DevOps MCP server exposes no member-lookup tool, so any
+    # non-empty owner can never be confidently resolved to a real org
+    # identity here — it always gets surfaced as a suggested-owner note
+    # instead of being set on System.AssignedTo (see specs/fix-owner-assignment.md).
+    item = _make_item(owner="Rahul").item
+    fields = agent._build_fields(item)
+
+    assigned_to = [f for f in fields if f["name"] == "System.AssignedTo"]
+    assert len(assigned_to) == 0
+
+    description = next(f for f in fields if f["name"] == "System.Description")
+    assert description["value"] == (
+        "[Suggested owner from transcript: Rahul — not found or ambiguous "
+        "in Azure DevOps org, please assign manually]\n" + item.source_snippet
+    )
+    print(
+        "PASS: _build_fields never sets System.AssignedTo and instead prepends "
+        "a suggested-owner note to the description when owner is set"
+    )
+
+
+def test_build_fields_owner_present_no_match_and_ambiguous_both_get_note():
+    # No lookup tool exists to distinguish "no match" from "ambiguous match"
+    # (see spec's Required first step) — both collapse to the same
+    # suggested-owner note path, exercised here with two different names.
+    for owner in ["Parul", "Sam"]:
+        item = _make_item(owner=owner).item
+        fields = agent._build_fields(item)
+        description = next(
+            f for f in fields if f["name"] == "System.Description"
+        )
+        assert description["value"].startswith(
+            f"[Suggested owner from transcript: {owner} — not found or "
+            "ambiguous in Azure DevOps org, please assign manually]\n"
+        )
+        assert not any(f["name"] == "System.AssignedTo" for f in fields)
+    print(
+        "PASS: _build_fields adds the suggested-owner note for any non-empty "
+        "owner, covering both no-match and ambiguous-match cases"
+    )
 
 
 def test_work_item_type_mapping():
@@ -195,6 +239,8 @@ if __name__ == "__main__":
     test_push_to_boards_empty_input_returns_empty_and_skips_agent()
     test_build_fields_priority_mapping()
     test_build_fields_owner_mapping()
+    test_build_fields_owner_present_adds_suggested_owner_note()
+    test_build_fields_owner_present_no_match_and_ambiguous_both_get_note()
     test_work_item_type_mapping()
     test_parse_json_content_plain_json()
     test_parse_json_content_untrusted_wrapper()
