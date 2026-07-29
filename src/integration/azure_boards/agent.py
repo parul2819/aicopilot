@@ -82,9 +82,20 @@ async def _get_agent():
 
 def _build_fields(item) -> list[dict]:
     fields = [{"name": "System.Title", "value": item.task}]
+    description = item.source_snippet
     if item.owner is not None:
-        fields.append({"name": "System.AssignedTo", "value": item.owner})
-    fields.append({"name": "System.Description", "value": item.source_snippet})
+        # The Azure DevOps MCP server (all domains enabled) exposes no
+        # identity/member-lookup tool, so a free-text owner name can never
+        # be confidently resolved to a real org member here. Rather than
+        # pass it straight to System.AssignedTo (silently dropped by Azure
+        # DevOps if it doesn't match a real identity), surface it in the
+        # description so it's never silently lost.
+        description = (
+            f"[Suggested owner from transcript: {item.owner} — not found or "
+            f"ambiguous in Azure DevOps org, please assign manually]\n"
+            f"{description}"
+        )
+    fields.append({"name": "System.Description", "value": description})
     fields.append(
         {
             "name": "Microsoft.VSTS.Common.Priority",
