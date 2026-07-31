@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Enterprise AI Delivery Copilot</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+    <header>
+        <h1>Enterprise AI Delivery Copilot</h1>
+        <nav>
+            <a href="index.html">Home</a>
+            <a href="pending.html">Pending Items</a>
+            <a href="history.html">History</a>
+        </nav>
+    </header>
+
+    <main>
+        <p>Paste a meeting transcript below and submit it for processing.</p>
+        <textarea id="transcript-text" placeholder="Paste transcript text here..."></textarea>
+
+        <div class="actions">
+            <button id="submit-btn" class="btn-primary" type="button">Submit</button>
+        </div>
+
+        <div id="message"></div>
+    </main>
+
+    <script src="app.js"></script>
+    <script>
+        const submitBtn = document.getElementById("submit-btn");
+        const textArea = document.getElementById("transcript-text");
+        const messageEl = document.getElementById("message");
+
+        function setMessage(html, className) {
+            messageEl.innerHTML = html;
+            messageEl.className = className ? `message ${className}` : "";
+        }
+
+        submitBtn.addEventListener("click", async () => {
+            const text = textArea.value;
+
+            submitBtn.disabled = true;
+            setMessage("Processing transcript... this can take a while.", "loading");
+
+            try {
+                const result = await apiPost("/transcripts", { text });
+                const count = (result.items || []).length;
+                setMessage(
+                    `Success! Extracted ${count} item(s). ` +
+                        `<a href="pending.html">View Pending Items</a>`,
+                    "success"
+                );
+            } catch (err) {
+                setMessage(err.message, "error");
+            } finally {
+                submitBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>

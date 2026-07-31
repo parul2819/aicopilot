@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pending Items — Enterprise AI Delivery Copilot</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+    <header>
+        <h1>Enterprise AI Delivery Copilot</h1>
+        <nav>
+            <a href="index.html">Home</a>
+            <a href="pending.html">Pending Items</a>
+            <a href="history.html">History</a>
+        </nav>
+    </header>
+
+    <main>
+        <div class="page-header">
+            <h2>Pending Items</h2>
+            <button id="refresh-btn" class="btn-secondary" type="button">Refresh</button>
+        </div>
+
+        <div id="message"></div>
+        <div id="item-list" class="item-list"></div>
+    </main>
+
+    <script src="app.js"></script>
+    <script>
+        const listEl = document.getElementById("item-list");
+        const messageEl = document.getElementById("message");
+        const refreshBtn = document.getElementById("refresh-btn");
+
+        function setMessage(text, className) {
+            messageEl.textContent = text || "";
+            messageEl.className = className ? `message ${className}` : "";
+        }
+
+        function renderItems(items) {
+            listEl.innerHTML = "";
+
+            if (!items || items.length === 0) {
+                listEl.innerHTML = '<div class="empty-state">No pending items right now.</div>';
+                return;
+            }
+
+            for (const item of items) {
+                listEl.appendChild(renderItemCard(item));
+            }
+        }
+
+        function renderItemCard(item) {
+            const card = document.createElement("div");
+            card.className = "item-card";
+
+            const task = document.createElement("div");
+            task.className = "task";
+            task.textContent = item.task;
+            card.appendChild(task);
+
+            const meta = document.createElement("div");
+            meta.className = "meta";
+            meta.innerHTML = `
+                <span><strong>Owner:</strong> ${item.owner || "Unassigned"}</span>
+                <span><strong>Priority:</strong> ${item.priority}</span>
+                <span><strong>Type:</strong> ${item.type}</span>
+            `;
+            card.appendChild(meta);
+
+            const actions = document.createElement("div");
+            actions.className = "actions";
+
+            const approveBtn = document.createElement("button");
+            approveBtn.className = "btn-approve";
+            approveBtn.type = "button";
+            approveBtn.textContent = "Approve";
+            approveBtn.addEventListener("click", () => decide(item, "approve", card));
+            actions.appendChild(approveBtn);
+
+            const rejectBtn = document.createElement("button");
+            rejectBtn.className = "btn-reject";
+            rejectBtn.type = "button";
+            rejectBtn.textContent = "Reject";
+            rejectBtn.addEventListener("click", () => decide(item, "reject", card));
+            actions.appendChild(rejectBtn);
+
+            card.appendChild(actions);
+
+            const itemError = document.createElement("div");
+            itemError.className = "item-error";
+            card.appendChild(itemError);
+
+            return card;
+        }
+
+        async function decide(item, decision, card) {
+            const reviewer = prompt("Reviewer name:");
+            if (!reviewer) {
+                return;
+            }
+
+            const itemError = card.querySelector(".item-error");
+            itemError.textContent = "";
+
+            try {
+                await apiPost(
+                    `/items/${item.PartitionKey}/${item.RowKey}/${decision}`,
+                    { reviewer }
+                );
+                card.remove();
+                setMessage(`Item ${decision}d successfully.`, "success");
+            } catch (err) {
+                itemError.textContent = err.message;
+                itemError.classList.add("message", "error");
+            }
+        }
+
+        async function loadPendingItems() {
+            setMessage("");
+            try {
+                const items = await apiGet("/items/pending");
+                renderItems(items);
+            } catch (err) {
+                setMessage(err.message, "error");
+            }
+        }
+
+        refreshBtn.addEventListener("click", loadPendingItems);
+
+        loadPendingItems();
+    </script>
+</body>
+</html>

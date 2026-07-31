@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>History — Enterprise AI Delivery Copilot</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+    <header>
+        <h1>Enterprise AI Delivery Copilot</h1>
+        <nav>
+            <a href="index.html">Home</a>
+            <a href="pending.html">Pending Items</a>
+            <a href="history.html">History</a>
+        </nav>
+    </header>
+
+    <main>
+        <div class="page-header">
+            <h2>History</h2>
+            <button id="refresh-btn" class="btn-secondary" type="button">Refresh</button>
+        </div>
+
+        <div class="actions">
+            <select id="status-filter">
+                <option value="">All</option>
+                <option value="pending">Pending</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+            </select>
+            <input type="text" id="transcript-id-filter" placeholder="Transcript ID (optional)" />
+            <button id="apply-filters-btn" class="btn-secondary" type="button">Apply Filters</button>
+        </div>
+
+        <div id="message"></div>
+        <div id="item-list" class="item-list"></div>
+    </main>
+
+    <script src="app.js"></script>
+    <script>
+        const listEl = document.getElementById("item-list");
+        const messageEl = document.getElementById("message");
+        const refreshBtn = document.getElementById("refresh-btn");
+        const applyFiltersBtn = document.getElementById("apply-filters-btn");
+        const statusFilterEl = document.getElementById("status-filter");
+        const transcriptIdFilterEl = document.getElementById("transcript-id-filter");
+
+        function setMessage(text, className) {
+            messageEl.textContent = text || "";
+            messageEl.className = className ? `message ${className}` : "";
+        }
+
+        function renderItems(items) {
+            listEl.innerHTML = "";
+
+            if (!items || items.length === 0) {
+                listEl.innerHTML = '<div class="empty-state">No items match these filters.</div>';
+                return;
+            }
+
+            for (const item of items) {
+                listEl.appendChild(renderItemCard(item));
+            }
+        }
+
+        function renderItemCard(item) {
+            const card = document.createElement("div");
+            card.className = "item-card";
+
+            const task = document.createElement("div");
+            task.className = "task";
+            task.textContent = item.task;
+            card.appendChild(task);
+
+            const meta = document.createElement("div");
+            meta.className = "meta";
+            meta.innerHTML = `
+                <span><strong>Owner:</strong> ${item.owner || "Unassigned"}</span>
+                <span><strong>Priority:</strong> ${item.priority}</span>
+                <span><strong>Type:</strong> ${item.type}</span>
+                <span><strong>Status:</strong> ${item.status}</span>
+                ${item.decided_by ? `<span><strong>Decided by:</strong> ${item.decided_by}</span>` : ""}
+                ${item.decided_at ? `<span><strong>Decided at:</strong> ${item.decided_at}</span>` : ""}
+            `;
+            card.appendChild(meta);
+
+            return card;
+        }
+
+        function buildQueryString() {
+            const params = new URLSearchParams();
+            const status = statusFilterEl.value;
+            const transcriptId = transcriptIdFilterEl.value.trim();
+
+            if (status) {
+                params.set("status", status);
+            }
+            if (transcriptId) {
+                params.set("transcript_id", transcriptId);
+            }
+
+            const qs = params.toString();
+            return qs ? `?${qs}` : "";
+        }
+
+        async function loadItems() {
+            setMessage("");
+            try {
+                const items = await apiGet(`/items${buildQueryString()}`);
+                renderItems(items);
+            } catch (err) {
+                setMessage(err.message, "error");
+            }
+        }
+
+        refreshBtn.addEventListener("click", loadItems);
+        applyFiltersBtn.addEventListener("click", loadItems);
+
+        loadItems();
+    </script>
+</body>
+</html>

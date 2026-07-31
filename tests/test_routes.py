@@ -178,6 +178,92 @@ def test_get_pending_items_queries_without_partition_filter():
     print("PASS: GET /items/pending returns pending items across all transcripts")
 
 
+def test_get_all_items_no_filters_lists_everything():
+    fake_table_client = MagicMock()
+    fake_table_client.list_entities.return_value = [
+        {"PartitionKey": "t1", "RowKey": "r1", "task": "Fix refund bug", "status": "pending"},
+        {"PartitionKey": "t2", "RowKey": "r2", "task": "Write docs", "status": "approved"},
+    ]
+
+    with patch.object(routes, "_get_table_client", return_value=fake_table_client):
+        response = _client().get("/items")
+
+    fake_table_client.list_entities.assert_called_once_with()
+    fake_table_client.query_entities.assert_not_called()
+    assert response.status_code == 200
+    assert len(response.json()) == 2
+    print("PASS: GET /items with no filters lists every item")
+
+
+def test_get_all_items_status_only_filters_by_status():
+    fake_table_client = MagicMock()
+    fake_table_client.query_entities.return_value = [
+        {"PartitionKey": "t1", "RowKey": "r1", "task": "Fix refund bug", "status": "approved"}
+    ]
+
+    with patch.object(routes, "_get_table_client", return_value=fake_table_client):
+        response = _client().get("/items", params={"status": "approved"})
+
+    fake_table_client.query_entities.assert_called_once_with(query_filter="status eq 'approved'")
+    assert response.status_code == 200
+    assert response.json() == [
+        {"PartitionKey": "t1", "RowKey": "r1", "task": "Fix refund bug", "status": "approved"}
+    ]
+    print("PASS: GET /items?status=approved filters by status across all transcripts")
+
+
+def test_get_all_items_transcript_id_only_filters_by_partition():
+    fake_table_client = MagicMock()
+    fake_table_client.query_entities.return_value = [
+        {"PartitionKey": "t1", "RowKey": "r1", "task": "Fix refund bug", "status": "pending"},
+        {"PartitionKey": "t1", "RowKey": "r2", "task": "Write docs", "status": "approved"},
+    ]
+
+    with patch.object(routes, "_get_table_client", return_value=fake_table_client):
+        response = _client().get("/items", params={"transcript_id": "t1"})
+
+    fake_table_client.query_entities.assert_called_once_with(
+        query_filter="PartitionKey eq @transcript_id",
+        parameters={"transcript_id": "t1"},
+    )
+    assert response.status_code == 200
+    assert len(response.json()) == 2
+    print("PASS: GET /items?transcript_id=<id> returns all statuses for that transcript")
+
+
+def test_get_all_items_both_filters_combine_with_and():
+    fake_table_client = MagicMock()
+    fake_table_client.query_entities.return_value = [
+        {"PartitionKey": "t1", "RowKey": "r1", "task": "Fix refund bug", "status": "approved"}
+    ]
+
+    with patch.object(routes, "_get_table_client", return_value=fake_table_client):
+        response = _client().get("/items", params={"status": "approved", "transcript_id": "t1"})
+
+    fake_table_client.query_entities.assert_called_once_with(
+        query_filter="PartitionKey eq @transcript_id and status eq 'approved'",
+        parameters={"transcript_id": "t1"},
+    )
+    assert response.status_code == 200
+    assert response.json() == [
+        {"PartitionKey": "t1", "RowKey": "r1", "task": "Fix refund bug", "status": "approved"}
+    ]
+    print("PASS: GET /items?status=approved&transcript_id=<id> combines both filters")
+
+
+def test_get_all_items_invalid_status_returns_400():
+    fake_table_client = MagicMock()
+
+    with patch.object(routes, "_get_table_client", return_value=fake_table_client):
+        response = _client().get("/items", params={"status": "bogus"})
+
+    fake_table_client.query_entities.assert_not_called()
+    fake_table_client.list_entities.assert_not_called()
+    assert response.status_code == 400
+    assert "bogus" in response.json()["detail"]
+    print("PASS: GET /items?status=bogus returns 400, not 500 or an empty list")
+
+
 if __name__ == "__main__":
     test_create_transcript_success_inserts_items_for_review()
     test_create_transcript_value_error_returns_400()
@@ -189,4 +275,9 @@ if __name__ == "__main__":
     test_decide_item_value_error_returns_400()
     test_decide_item_unexpected_error_returns_500()
     test_get_pending_items_queries_without_partition_filter()
+    test_get_all_items_no_filters_lists_everything()
+    test_get_all_items_status_only_filters_by_status()
+    test_get_all_items_transcript_id_only_filters_by_partition()
+    test_get_all_items_both_filters_combine_with_and()
+    test_get_all_items_invalid_status_returns_400()
     print("\nAll API routes tests passed.")
