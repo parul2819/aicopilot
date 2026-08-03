@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 
 # Node.js (LTS, v20+) is required because src/integration/azure_boards/agent.py
-# launches `npx -y @azure-devops/mcp ...` at runtime.
+# launches the Azure DevOps MCP server at runtime.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates gnupg \
     && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
@@ -10,6 +10,12 @@ RUN apt-get update \
     && npx --version \
     && apt-get purge -y --auto-remove curl gnupg \
     && rm -rf /var/lib/apt/lists/*
+
+# Pre-install the MCP server at build time (pinned to the version already in
+# use) so agent.py invokes its bin directly instead of `npx -y`, which does a
+# registry version-check over the network on every tool call — that per-call
+# lookup was the source of the latency/flakiness this pin fixes.
+RUN npm install -g @azure-devops/mcp@2.9.0
 
 RUN pip install --no-cache-dir poetry
 

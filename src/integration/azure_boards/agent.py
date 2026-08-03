@@ -1,9 +1,13 @@
 """Boards Agent: tool-calling LangGraph agent that pushes approved items into
 Azure Boards via Microsoft's official Azure DevOps MCP server
 (github.com/microsoft/azure-devops-mcp, package @azure-devops/mcp), launched
-over stdio via npx. No custom MCP server is written for this project.
+over stdio via its pre-installed `mcp-server-azuredevops` bin (see
+Dockerfile — installed globally at build time, pinned to the same version,
+so no npx registry lookup happens per tool call). No custom MCP server is
+written for this project.
 
-See specs/mcp1-azure-boards.md for the full design.
+See specs/mcp1-azure-boards.md for the full design and
+specs/fix-mcp-npx-latency.md for why this doesn't launch via `npx -y`.
 """
 
 import asyncio
@@ -35,8 +39,8 @@ def _get_mcp_client() -> MultiServerMCPClient:
         {
             "azure_boards": {
                 "transport": "stdio",
-                "command": "npx",
-                "args": ["-y", "@azure-devops/mcp", org, "--authentication", "pat"],
+                "command": "mcp-server-azuredevops",
+                "args": [org, "--authentication", "pat"],
                 "env": dict(os.environ),
             }
         }
