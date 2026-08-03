@@ -15,6 +15,7 @@ from langgraph.graph import END, START, StateGraph
 from openai import AzureOpenAI
 from pydantic import BaseModel
 
+from src.embeddings._retry import retry_with_backoff
 from src.embeddings.embedder import AZURE_OPENAI_API_VERSION
 from src.models.schemas import ActionItem
 
@@ -22,6 +23,13 @@ load_dotenv()
 
 SAFE_TOKEN_LIMIT = 30_000
 TOKEN_ENCODING_NAME = "cl100k_base"
+
+# Azure AI Search indexing is near-real-time, not instant: a search run right
+# after embed_and_index_transcript's upsert can still return 0 results for a
+# transcript that has chunks. Retry a few times with backoff before accepting
+# 0 as the real answer.
+FETCH_CHUNKS_MAX_RETRIES = 3
+FETCH_CHUNKS_RETRY_BASE_DELAY = 1.0
 
 _SYSTEM_PROMPT = (
     "You are an extraction agent for meeting transcripts. Read the transcript "
@@ -50,6 +58,17 @@ _search_client: SearchClient | None = None
 _chat_client: AzureOpenAI | None = None
 _token_encoding = None
 _graph = None
+
+
+class _ChunksNotYetIndexed(Exception):
+    """
+    Internal signal only — never escapes _fetch_all_chunks.
+
+    Raised to make retry_with_backoff retry a 0-result search: Azure AI
+    Search indexing lag looks identical to "no chunks" from the search
+    response alone, so this is how _fetch_all_chunks tells the decorator
+    "try again" instead of accepting 0 immediately.
+    """
 
 
 class _BatchExtraction(BaseModel):
@@ -96,14 +115,50 @@ def _get_token_encoding():
 
 
 def _fetch_all_chunks(transcript_id: str) -> list[dict]:
-    """Fetch every chunk for transcript_id, ordered by chunk_number ascending."""
-    results = _get_search_client().search(
-        search_text="*",
-        filter=f"transcript_id eq '{transcript_id}'",
-        select=["transcript_id", "chunk_number", "content"],
-        order_by=["chunk_number asc"],
+    """
+    Fetch every chunk for transcript_id, ordered by chunk_number ascending.
+
+    Azure AI Search indexing is near-real-time, not instant, so a search
+    run immediately after embed_and_index_transcript's upsert can still
+    return 0 results for a transcript that genuinely has chunks. Retries
+    up to FETCH_CHUNKS_MAX_RETRIES times with backoff (reusing
+    embeddings._retry.retry_with_backoff, this project's existing
+    retry/backoff pattern) before accepting 0 as the real answer — a
+    transcript that truly has no chunks still resolves to [] once every
+    retry comes back empty.
+    """
+    attempts = 0
+
+    @retry_with_backoff(
+        max_attempts=FETCH_CHUNKS_MAX_RETRIES + 1,
+        base_delay=FETCH_CHUNKS_RETRY_BASE_DELAY,
     )
-    return sorted(results, key=lambda r: r["chunk_number"])
+    def _search_once() -> list[dict]:
+        nonlocal attempts
+        attempts += 1
+        results = _get_search_client().search(
+            search_text="*",
+            filter=f"transcript_id eq '{transcript_id}'",
+            select=["transcript_id", "chunk_number", "content"],
+            order_by=["chunk_number asc"],
+        )
+        chunks = sorted(results, key=lambda r: r["chunk_number"])
+        if not chunks:
+            raise _ChunksNotYetIndexed(transcript_id)
+        return chunks
+
+    try:
+        chunks = _search_once()
+    except _ChunksNotYetIndexed:
+        return []
+
+    if attempts > 1:
+        print(
+            f"_fetch_all_chunks: transcript_id={transcript_id!r} found "
+            f"{len(chunks)} chunk(s) after {attempts - 1} retry/retries "
+            "(Azure AI Search indexing lag)"
+        )
+    return chunks
 
 
 def _batch_chunks(chunks: list[dict]) -> list[str]:

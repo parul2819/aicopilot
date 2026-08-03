@@ -117,13 +117,37 @@ def test_extract_action_items_no_chunks_returns_empty_list_without_calling_llm()
     with (
         patch.object(agent, "SearchClient", return_value=fake_search_client),
         patch.object(agent, "AzureOpenAI", return_value=fake_chat_client),
+        patch("src.embeddings._retry.time.sleep", return_value=None),
     ):
         result = agent.extract_action_items("empty-transcript")
 
     assert result == []
+    assert fake_search_client.search.call_count == agent.FETCH_CHUNKS_MAX_RETRIES + 1
     fake_chat_client.chat.completions.parse.assert_not_called()
     print(
-        "PASS: no chunks for transcript returns [] without calling the LLM, not an error"
+        "PASS: no chunks for transcript returns [] without calling the LLM, not an error "
+        "(after exhausting the indexing-lag retries)"
+    )
+
+
+def test_fetch_all_chunks_retries_on_indexing_lag_then_finds_chunks():
+    _reset_singletons()
+
+    fake_search_client = MagicMock()
+    fake_search_client.search.side_effect = [[], [_fake_hit(0), _fake_hit(1)]]
+
+    with (
+        patch.object(agent, "SearchClient", return_value=fake_search_client),
+        patch("src.embeddings._retry.time.sleep", return_value=None) as mock_sleep,
+    ):
+        chunks = agent._fetch_all_chunks("t1")
+
+    assert [c["chunk_number"] for c in chunks] == [0, 1]
+    assert fake_search_client.search.call_count == 2
+    mock_sleep.assert_called_once()
+    print(
+        "PASS: _fetch_all_chunks retries once on an empty result before finding "
+        "chunks (Azure AI Search indexing lag)"
     )
 
 
@@ -220,6 +244,7 @@ if __name__ == "__main__":
     test_extract_action_items_single_batch_happy_path()
     test_extract_action_items_missing_transcript_id_raises_value_error()
     test_extract_action_items_no_chunks_returns_empty_list_without_calling_llm()
+    test_fetch_all_chunks_retries_on_indexing_lag_then_finds_chunks()
     test_batch_chunks_splits_on_safe_token_limit()
     test_extract_action_items_merges_duplicate_across_batch_boundary()
     test_extract_action_items_propagates_unparseable_llm_response()
