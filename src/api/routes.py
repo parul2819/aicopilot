@@ -84,12 +84,23 @@ def create_app():
 
     def _decide(partition_key: str, row_key: str, decision: str, reviewer: str):
         try:
-            return decide_item(partition_key, row_key, decision, reviewer)
+            result = decide_item(partition_key, row_key, decision, reviewer)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         except Exception as exc:
             print(f"Failed to {decision} item {partition_key}/{row_key}: {exc}")
             raise HTTPException(status_code=500, detail=f"Failed to {decision} item.")
+
+        if decision == "approve" and result.get("status") == "pending":
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    "Approval recorded, but the Azure Boards push failed. "
+                    f"The item ({result.get('task')!r}) remains pending and can be retried."
+                ),
+            )
+
+        return result
 
     @app.get("/items/pending")
     def get_pending_items():

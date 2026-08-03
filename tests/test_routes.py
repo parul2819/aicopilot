@@ -144,6 +144,23 @@ def test_reject_item_success_calls_decide_item():
     print("PASS: POST /items/{pk}/{rk}/reject calls decide_item with 'reject'")
 
 
+def test_approve_item_boards_push_failure_returns_502():
+    updated = {
+        "PartitionKey": "t1",
+        "RowKey": "r1",
+        "task": "Fix refund bug",
+        "status": "pending",
+        "decided_by": "Alice",
+    }
+    with patch.object(routes, "decide_item", return_value=updated) as fake_decide:
+        response = _client().post("/items/t1/r1/approve", json={"reviewer": "Alice"})
+
+    fake_decide.assert_called_once_with("t1", "r1", "approve", "Alice")
+    assert response.status_code == 502
+    assert "Fix refund bug" in response.json()["detail"]
+    print("PASS: approve where decide_item leaves status 'pending' returns 502, not 200")
+
+
 def test_decide_item_value_error_returns_400():
     with patch.object(routes, "decide_item", side_effect=ValueError("Invalid decision: 'maybe'")):
         response = _client().post("/items/t1/r1/approve", json={"reviewer": "Alice"})
@@ -272,6 +289,7 @@ if __name__ == "__main__":
     test_get_transcript_items_unexpected_error_returns_500()
     test_approve_item_success_calls_decide_item()
     test_reject_item_success_calls_decide_item()
+    test_approve_item_boards_push_failure_returns_502()
     test_decide_item_value_error_returns_400()
     test_decide_item_unexpected_error_returns_500()
     test_get_pending_items_queries_without_partition_filter()
