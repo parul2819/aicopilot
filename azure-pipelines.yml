@@ -18,10 +18,12 @@ variables:
   # Agent VM image name
   vmImageName: 'ubuntu-latest'
 
-  # Container App settings for the Testing deployment
+  # Container App settings — all three environments share the same resource group
   azureServiceConnection: 'aicopilot-azure-connection'
-  testingResourceGroup: 'aicopilot'
+  resourceGroup: 'aicopilot'
   testingContainerAppName: 'aicopilot-testing-env'
+  stagingContainerAppName: 'aicopilot-staging-env'
+  productionContainerAppName: 'aicopilot-production-env'
 
 stages:
 - stage: Build
@@ -61,6 +63,58 @@ stages:
         inlineScript: |
           az containerapp update \
             --name $(testingContainerAppName) \
-            --resource-group $(testingResourceGroup) \
+            --resource-group $(resourceGroup) \
             --image $(containerRegistry)/$(imageRepository):$(tag)
+
+- stage: DeployStaging
+  displayName: Deploy to Staging
+  dependsOn: DeployTesting
+  condition: succeeded()
+  jobs:
+  - deployment: Deploy
+    displayName: Deploy to Staging Container App
+    environment: staging-approval
+    pool:
+      vmImage: $(vmImageName)
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: AzureCLI@2
+            displayName: Update Staging Container App image
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az containerapp update \
+                  --name $(stagingContainerAppName) \
+                  --resource-group $(resourceGroup) \
+                  --image $(containerRegistry)/$(imageRepository):$(tag)
+
+- stage: DeployProduction
+  displayName: Deploy to Production
+  dependsOn: DeployStaging
+  condition: succeeded()
+  jobs:
+  - deployment: Deploy
+    displayName: Deploy to Production Container App
+    environment: production-approval
+    pool:
+      vmImage: $(vmImageName)
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: AzureCLI@2
+            displayName: Update Production Container App image
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az containerapp update \
+                  --name $(productionContainerAppName) \
+                  --resource-group $(resourceGroup) \
+                  --image $(containerRegistry)/$(imageRepository):$(tag)
 
